@@ -1,0 +1,1667 @@
+{
+  "name": "AI Procurement Vendor Management Agent - MVP",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -656,
+        -144
+      ],
+      "id": "e5722105-a87c-477c-8f8d-02f2c2f20ca6",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -432,
+        -144
+      ],
+      "id": "c5e91a73-a08b-46e8-9768-8e0f3d7bc0ed",
+      "name": "Get a message",
+      "webhookId": "e63ca58c-f9f5-4427-a36d-ad0a198fb63b",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const output = [];\n\nfunction decodeBase64Url(data) {\n  if (!data) return \"\";\n  let base64 = data.replace(/-/g, \"+\").replace(/_/g, \"/\");\n  while (base64.length % 4) base64 += \"=\";\n  return Buffer.from(base64, \"base64\").toString(\"utf8\");\n}\n\nfunction stripHtml(html) {\n  if (!html) return \"\";\n  return html\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, \"\")\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, \"\")\n    .replace(/<[^>]+>/g, \" \")\n    .replace(/&nbsp;/g, \" \")\n    .replace(/&amp;/g, \"&\")\n    .replace(/&lt;/g, \"<\")\n    .replace(/&gt;/g, \">\")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfunction findBody(payload) {\n  if (!payload) return \"\";\n\n  if (payload.body?.data) {\n    return decodeBase64Url(payload.body.data);\n  }\n\n  let textBody = \"\";\n  let htmlBody = \"\";\n\n  if (payload.parts && Array.isArray(payload.parts)) {\n    for (const part of payload.parts) {\n      if (part.mimeType === \"text/plain\" && part.body?.data) {\n        textBody += decodeBase64Url(part.body.data);\n      }\n\n      if (part.mimeType === \"text/html\" && part.body?.data) {\n        htmlBody += decodeBase64Url(part.body.data);\n      }\n\n      if (part.parts) {\n        const nested = findBody(part);\n        if (nested) textBody += nested;\n      }\n    }\n  }\n\n  return textBody || stripHtml(htmlBody);\n}\n\nfunction getHeader(headers, name) {\n  if (!Array.isArray(headers)) return \"\";\n  return headers.find(h => h.name?.toLowerCase() === name.toLowerCase())?.value || \"\";\n}\n\nfor (const item of items) {\n  const msg = item.json;\n\n  const headers = msg.payload?.headers || msg.headers || [];\n\n  const subject =\n    msg.subject ||\n    getHeader(headers, \"Subject\") ||\n    \"\";\n\n  const from =\n    msg.from ||\n    getHeader(headers, \"From\") ||\n    \"\";\n\n  const to =\n    msg.to ||\n    getHeader(headers, \"To\") ||\n    \"\";\n\n  const date =\n    msg.date ||\n    getHeader(headers, \"Date\") ||\n    \"\";\n\n  const emailBody =\n    msg.textPlain ||\n    msg.text ||\n    msg.body ||\n    msg.message ||\n    findBody(msg.payload) ||\n    stripHtml(msg.textHtml || msg.html || \"\") ||\n    msg.snippet ||\n    \"\";\n\n  output.push({\n    json: {\n      message_id: msg.id || msg.message_id || \"\",\n      thread_id: msg.threadId || msg.thread_id || \"\",\n      subject,\n      from,\n      to,\n      date,\n      email_body: emailBody,\n      snippet: msg.snippet || \"\"\n    }\n  });\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        -144
+      ],
+      "id": "e5934fcc-a56a-4ec6-b20e-6aeb65316300",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.email_body }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "vendor_name",
+              "description": "Extract the supplier or vendor company name from the quotation email."
+            },
+            {
+              "name": "vendor_email",
+              "description": "Extract the vendor email address if available."
+            },
+            {
+              "name": "item_name",
+              "description": "Extract the main product, service, or item name mentioned in the quotation."
+            },
+            {
+              "name": "brand_model",
+              "description": "Extract brand, model, or product specification if available."
+            },
+            {
+              "name": "quantity",
+              "description": " Extract the quoted quantity with unit."
+            },
+            {
+              "name": "unit_price",
+              "description": "Extract the unit price exactly as written."
+            },
+            {
+              "name": "total_price",
+              "description": "Extract the total quoted amount exactly as written."
+            },
+            {
+              "name": " currency",
+              "description": "Extract only the currency code from unit price or total price.  Example: If unit price is \"SAR 2,500\" or total price is \"SAR 10,000\", return only \"SAR\". Do not return amount. If no currency is found, return empty string."
+            },
+            {
+              "name": "delivery_time",
+              "description": "Extract the delivery time or delivery period."
+            },
+            {
+              "name": "payment_terms",
+              "description": "Extract payment terms such as advance payment, after delivery, cash, credit, or bank transfer."
+            },
+            {
+              "name": "warranty",
+              "description": "Extract warranty details if available."
+            },
+            {
+              "name": "quotation_validity",
+              "description": "Extract quotation validity or offer validity period."
+            },
+            {
+              "name": "remarks",
+              "description": "Extract any extra remarks, notes, exclusions, or conditions"
+            },
+            {
+              "name": "missing_information",
+              "description": "Mention any important missing quotation details such as price, delivery, warranty, payment terms, vendor name, or validity. If nothing is missing, return empty."
+            },
+            {
+              "name": "risk_level",
+              "description": "Return Low if vendor name, price, delivery, payment terms, and warranty are available. Return Medium if one or two important details are missing. Return High if vendor name or price is missing."
+            },
+            {
+              "name": "recommended_action",
+              "description": "Suggest one action only: Save quotation, Ask vendor for missing details, Send for approval, or Negotiate price."
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "You are an AI Procurement Information Extractor.\n\nExtract procurement and vendor quotation details from the given email body.\n\nReturn ONLY valid JSON.\nDo not use markdown.\nDo not use code blocks.\nDo not write ```json.\nDo not add any explanation before or after the JSON.\nThe first character of your response must be { and the last character must be }.\n\nRules:\n\n1. Extract only the information available in the email.\n2. Do not guess missing values.\n3. If a field is missing, return an empty string.\n4. Extract currency separately from unit price or total price.\n5. Example: if unit price is \"SAR 2,500\", then currency must be \"SAR\".\n6. Risk level should be:\n\n   * Low if vendor name, price, delivery, payment terms, and warranty are available.\n   * Medium if one or two important details are missing.\n   * High if vendor name or price is missing.\n7. Recommended action must be one of:\n\n   * Save quotation\n   * Ask vendor for missing details\n   * Send for approval\n   * Negotiate price\n\nOutput must match the requested schema exactly.\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        16,
+        -144
+      ],
+      "id": "ea136734-0954-4ab1-ad32-0b5d317c1fa9",
+      "name": "Information Extractor"
+    },
+    {
+      "parameters": {
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -16
+      ],
+      "id": "4af398d5-ac12-4543-beb1-09d387081c78",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "aycz5228NR7dGyMI",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8",
+          "mode": "list",
+          "cachedResultName": "AI Procurement Vendor Management Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2069062069,
+          "mode": "list",
+          "cachedResultName": "Quotations",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit#gid=2069062069"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Quote_ID": "={{ 'QT-' + $now.toFormat('yyyyLLdd-HHmmss') }}",
+            "RFQ_ID": "={{ 'RFQ-' + $now.toFormat('yyyyLLdd') }}",
+            "Vendor_Name": "={{ $json.output?.vendor_name || $json.vendor_name || '' }}",
+            "Vendor_Email": "={{ $json.output?.vendor_email || $json.vendor_email || '' }}",
+            "Item_Name": "={{ $json.output?.item_name || $json.item_name || '' }}",
+            "Brand_Model": "={{ $json.output.brand_model }}",
+            "Quantity": "={{ $json.output.quantity }}",
+            "Unit_Price": "={{ $json.output.unit_price }}",
+            "Total_Price": "={{ $json.output.total_price }}",
+            "Currency": "={{ $json.output?.currency || $json.currency || ($json.output?.unit_price || $json.unit_price || '').match(/[A-Z]{3}/)?.[0] || ($json.output?.total_price || $json.total_price || '').match(/[A-Z]{3}/)?.[0] || '' }}",
+            "Delivery_Time": "={{ $json.output?.delivery_time || $json.delivery_time || '' }}",
+            "Payment_Terms": "={{ $json.output?.payment_terms || $json.payment_terms || '' }}",
+            "Validity": "={{ $json.output?.quotation_validity || $json.quotation_validity || '' }}",
+            "Warranty": "={{ $json.output?.warranty || $json.warranty || '' }}",
+            "Missing_Info": "={{ $json.output?.missing_information || $json.missing_information || '' }}",
+            "Risk_Level": "={{ $json.output?.risk_level || $json.risk_level || '' }}",
+            "Recommended_Action": "={{ $json.output?.recommended_action || $json.recommended_action || '' }}",
+            "Email_Subject": "={{ $('Code in JavaScript').item.json.subject }}",
+            "Created_Date": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Quote_ID",
+              "displayName": "Quote_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RFQ_ID",
+              "displayName": "RFQ_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor_Name",
+              "displayName": "Vendor_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor_Email",
+              "displayName": "Vendor_Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item_Name",
+              "displayName": "Item_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Brand_Model",
+              "displayName": "Brand_Model",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Unit_Price",
+              "displayName": "Unit_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total_Price",
+              "displayName": "Total_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Delivery_Time",
+              "displayName": "Delivery_Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Payment_Terms",
+              "displayName": "Payment_Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Warranty",
+              "displayName": "Warranty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Validity",
+              "displayName": "Validity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Missing_Info",
+              "displayName": "Missing_Info",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Risk_Level",
+              "displayName": "Risk_Level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommended_Action",
+              "displayName": "Recommended_Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email_Subject",
+              "displayName": "Email_Subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created_Date",
+              "displayName": "Created_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        368,
+        -144
+      ],
+      "id": "69352dd9-f5b3-4b56-88fb-3edff109c7a8",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MoIECc4qtemsa9LP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ 'Missing Details Required: ' + $json.Item_Name }}",
+        "message": "={{ \n`Dear Vendor,\n\nThank you for sharing your quotation.\n\nAfter reviewing your offer, we found that the following important details are missing or unclear:\n\n${[\n!String($json.Payment_Terms || '').trim() ? '- Payment Terms' : '',\n!String($json.Warranty || '').trim() ? '- Warranty Details' : '',\n!String($json.Total_Price || '').trim() ? '- Total Price' : '',\n!String($json.Delivery_Time || '').trim() ? '- Delivery Time' : '',\n!String($json.Validity || '').trim() ? '- Quotation Validity' : ''\n].filter(Boolean).join('\\n')}\n\nQuotation Reference:\nItem: ${$json.Item_Name}\nVendor: ${$json.Vendor_Name}\n\nKindly share the missing details so we can proceed with internal review.\n\nRegards,\nProcurement Team`\n}}",
+        "options": {
+          "sendTo": "={{ $json.Vendor_Email }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        592,
+        144
+      ],
+      "id": "c4713e1b-4fd5-489d-bbb2-071ae1c3926c",
+      "name": "Draft Missing Details Email to Vendor",
+      "webhookId": "10da0e43-f7d4-4c46-9094-0f54d63c2a54",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a999bea9-919f-49f0-8993-82c8e765575e",
+              "leftValue": "={{ \nString($json.Vendor_Name || '').trim() !== '' &&\nString($json.Total_Price || '').trim() !== '' &&\nString($json.Delivery_Time || '').trim() !== '' &&\nString($json.Payment_Terms || '').trim() !== '' &&\nString($json.Warranty || '').trim() !== ''\n? 'Complete' : 'Incomplete'\n}}",
+              "rightValue": "Complete",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        592,
+        -144
+      ],
+      "id": "1d68fef5-8e94-4fb9-b89e-8ce6254a0cad",
+      "name": "Check Quotation Completeness"
+    },
+    {
+      "parameters": {
+        "operation": "markAsRead",
+        "messageId": "={{ $('Code in JavaScript').item.json.message_id }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -608,
+        640
+      ],
+      "id": "902fc0d4-3f1e-476e-8917-915ad95ea68f",
+      "name": "Mark a message as read",
+      "webhookId": "a8d9f040-0741-47cc-b019-c122d0b5b0c2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "markAsRead",
+        "messageId": "={{ $('Code in JavaScript').item.json.message_id }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        816,
+        160
+      ],
+      "id": "92edc4bc-890a-41ef-954b-4e7c5a119a6d",
+      "name": "Mark a message as read1",
+      "webhookId": "e050f8ef-2eb5-4b88-aa38-921aade5b8f1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8",
+          "mode": "list",
+          "cachedResultName": "AI Procurement Vendor Management Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2069062069,
+          "mode": "list",
+          "cachedResultName": "Quotations",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit#gid=2069062069"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1056,
+        -160
+      ],
+      "id": "caf34a56-35fe-4b3e-9796-461bf675e7e3",
+      "name": "Get All Quotations",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MoIECc4qtemsa9LP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allRows = items.map(item => item.json);\n\n// Current quotation item from Append Row node\nconst currentItem =\n  $('Append row in sheet').item.json.Item_Name ||\n  $('Information Extractor').item.json.output?.item_name ||\n  $('Information Extractor').item.json.item_name ||\n  '';\n\nfunction normalizeText(value) {\n  return String(value || '')\n    .toLowerCase()\n    .replace(/[^a-z0-9 ]/g, '')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nconst currentItemNormalized = normalizeText(currentItem);\n\nconst matchingQuotes = allRows.filter(row => {\n  const rowItem = normalizeText(row.Item_Name);\n  const status = String(row.Comparison_Status || 'Pending').trim().toLowerCase();\n\n  return (\n    rowItem === currentItemNormalized &&\n    status !== 'compared'\n  );\n});\n\nconst vendorsCompared = matchingQuotes\n  .map(row => row.Vendor_Name)\n  .filter(Boolean)\n  .join(', ');\n\nreturn [\n  {\n    json: {\n      current_item: currentItem,\n      matching_count: matchingQuotes.length,\n      vendors_compared: vendorsCompared,\n      quotations: matchingQuotes\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        -160
+      ],
+      "id": "91720b5c-84ca-4dae-a311-b183e0a17370",
+      "name": "Filter Same Item Quotations"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "709610bc-397d-452d-b50b-5e2148f46492",
+              "leftValue": "={{ $json.matching_count }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1488,
+        -160
+      ],
+      "id": "fb5f9f41-da98-4cfe-9732-3ed65dfbb5b6",
+      "name": "Check Minimum Vendors"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = items[0].json;\nconst quotations = data.quotations || [];\n\nfunction parseNumber(value) {\n  if (!value) return 0;\n  const cleaned = String(value).replace(/[^0-9.]/g, '');\n  return Number(cleaned) || 0;\n}\n\nfunction parseDays(value) {\n  if (!value) return 999;\n  const match = String(value).match(/\\d+/);\n  return match ? Number(match[0]) : 999;\n}\n\nfunction parseWarrantyMonths(value) {\n  if (!value) return 0;\n  const text = String(value).toLowerCase();\n  const numMatch = text.match(/\\d+/);\n  const num = numMatch ? Number(numMatch[0]) : 0;\n\n  if (text.includes('year')) return num * 12;\n  if (text.includes('month')) return num;\n  return num;\n}\n\nfunction paymentScore(value) {\n  const text = String(value || '').toLowerCase();\n\n  if (!text.trim()) return 0;\n\n  const advanceMatch = text.match(/(\\d+)\\s*%\\s*advance/);\n  if (!advanceMatch) {\n    if (text.includes('after delivery') || text.includes('credit')) return 15;\n    if (text.includes('cash')) return 8;\n    return 10;\n  }\n\n  const advance = Number(advanceMatch[1]);\n\n  if (advance <= 0) return 15;\n  if (advance <= 30) return 12;\n  if (advance <= 50) return 9;\n  if (advance <= 70) return 6;\n  return 3;\n}\n\nfunction riskScore(row) {\n  const risk = String(row.Risk_Level || '').toLowerCase();\n\n  if (risk === 'low') return 10;\n  if (risk === 'medium') return 5;\n  if (risk === 'high') return 0;\n\n  const missing = String(row.Missing_Info || '').trim();\n  return missing ? 5 : 10;\n}\n\nconst enriched = quotations.map(row => ({\n  ...row,\n  price_value: parseNumber(row.Total_Price),\n  delivery_days: parseDays(row.Delivery_Time),\n  warranty_months: parseWarrantyMonths(row.Warranty),\n  payment_score_raw: paymentScore(row.Payment_Terms),\n  risk_score_raw: riskScore(row)\n}));\n\nconst validPrices = enriched.map(q => q.price_value).filter(v => v > 0);\nconst validDeliveries = enriched.map(q => q.delivery_days).filter(v => v > 0 && v < 999);\nconst validWarranties = enriched.map(q => q.warranty_months).filter(v => v > 0);\n\nconst lowestPrice = validPrices.length ? Math.min(...validPrices) : 0;\nconst fastestDelivery = validDeliveries.length ? Math.min(...validDeliveries) : 999;\nconst bestWarranty = validWarranties.length ? Math.max(...validWarranties) : 0;\n\nconst scoredVendors = enriched.map(row => {\n  const priceScore = row.price_value > 0 && lowestPrice > 0\n    ? Math.round((lowestPrice / row.price_value) * 40)\n    : 0;\n\n  const deliveryScore = row.delivery_days > 0 && row.delivery_days < 999 && fastestDelivery < 999\n    ? Math.round((fastestDelivery / row.delivery_days) * 20)\n    : 0;\n\n  const warrantyScore = row.warranty_months > 0 && bestWarranty > 0\n    ? Math.round((row.warranty_months / bestWarranty) * 15)\n    : 0;\n\n  const paymentTermsScore = row.payment_score_raw;\n  const riskLevelScore = row.risk_score_raw;\n\n  const totalScore =\n    priceScore +\n    deliveryScore +\n    warrantyScore +\n    paymentTermsScore +\n    riskLevelScore;\n\n  return {\n    vendor_name: row.Vendor_Name || '',\n    vendor_email: row.Vendor_Email || '',\n    item_name: row.Item_Name || '',\n    total_price: row.Total_Price || '',\n    price_value: row.price_value,\n    delivery_time: row.Delivery_Time || '',\n    delivery_days: row.delivery_days,\n    warranty: row.Warranty || '',\n    payment_terms: row.Payment_Terms || '',\n    risk_level: row.Risk_Level || '',\n    missing_info: row.Missing_Info || '',\n    price_score: priceScore,\n    delivery_score: deliveryScore,\n    warranty_score: warrantyScore,\n    payment_terms_score: paymentTermsScore,\n    risk_score: riskLevelScore,\n    total_score: totalScore\n  };\n});\n\nscoredVendors.sort((a, b) => b.total_score - a.total_score);\n\nconst bestVendor = scoredVendors[0];\nconst lowestPriceVendor = scoredVendors\n  .filter(v => v.price_value > 0)\n  .sort((a, b) => a.price_value - b.price_value)[0];\n\nconst fastestDeliveryVendor = scoredVendors\n  .filter(v => v.delivery_days > 0 && v.delivery_days < 999)\n  .sort((a, b) => a.delivery_days - b.delivery_days)[0];\n\nconst priceScoreText = scoredVendors\n  .map(v => `${v.vendor_name}: ${v.price_score}/40`)\n  .join(' | ');\n\nconst deliveryScoreText = scoredVendors\n  .map(v => `${v.vendor_name}: ${v.delivery_score}/20`)\n  .join(' | ');\n\nconst warrantyScoreText = scoredVendors\n  .map(v => `${v.vendor_name}: ${v.warranty_score}/15`)\n  .join(' | ');\n\nconst paymentScoreText = scoredVendors\n  .map(v => `${v.vendor_name}: ${v.payment_terms_score}/15`)\n  .join(' | ');\n\nconst reason = `${bestVendor.vendor_name} is recommended with an overall score of ${bestVendor.total_score}/100 based on price, delivery time, warranty, payment terms, and risk level.`;\n\nreturn [\n  {\n    json: {\n      comparison_id: 'CMP-' + new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14),\n      rfq_id: quotations[0]?.RFQ_ID || '',\n      item_name: data.current_item || quotations[0]?.Item_Name || '',\n      vendors_compared: scoredVendors.map(v => v.vendor_name).join(', '),\n      lowest_price_vendor: lowestPriceVendor?.vendor_name || '',\n      fastest_delivery_vendor: fastestDeliveryVendor?.vendor_name || '',\n      best_overall_vendor: bestVendor.vendor_name,\n      best_overall_score: bestVendor.total_score,\n      price_score: priceScoreText,\n      delivery_score: deliveryScoreText,\n      warranty_score: warrantyScoreText,\n      payment_terms_score: paymentScoreText,\n      risk_level: bestVendor.risk_level || '',\n      ai_recommendation: `Proceed with ${bestVendor.vendor_name}`,\n      reason,\n      scored_vendors: scoredVendors,\n      created_date: new Date().toISOString()\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1728,
+        -160
+      ],
+      "id": "184698f8-394e-45af-83fb-4024ab0d8e2c",
+      "name": "Vendor Scoring Engine"
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ 'Vendor Comparison Approval Required: ' + $json.Item_Name }}",
+        "message": "={{  `Dear Sir,  Please find below the vendor comparison summary for the requested item.  Item Name: ${$json.Item_Name} RFQ ID: ${$json.RFQ_ID} Comparison ID: ${$json.Comparison_ID}  Vendors Compared: ${$json.Vendors_Compared}  Comparison Summary: - Lowest Price Vendor: ${$json.Lowest_Price_Vendor} - Fastest Delivery Vendor: ${$json.Fastest_Delivery_Vendor} - Best Overall Vendor: ${$json.Best_Overall_Vendor} - Best Overall Score: ${$json.Best_Overall_Score}/100  Scoring Breakdown:  Price Score: ${$json.Price_Score}  Delivery Score: ${$json.Delivery_Score}  Warranty Score: ${$json.Warranty_Score}  Payment Terms Score: ${$json.Payment_Terms_Score}  AI Recommendation: ${$json.AI_Recommendation}  Reason: ${$json.Reason}  Please review and confirm whether we should proceed with the recommended vendor.  Regards, AI Procurement Agent` }}",
+        "options": {
+          "sendTo": "afshaan214@gmail.com"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2128,
+        -160
+      ],
+      "id": "6e46833e-d936-40f2-9d19-228aaad3c819",
+      "name": "Draft Vendor Comparison Approval",
+      "webhookId": "e0a2daa8-1e05-4e8b-b60b-037a6cb3db23",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8",
+          "mode": "list",
+          "cachedResultName": "AI Procurement Vendor Management Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 451629501,
+          "mode": "list",
+          "cachedResultName": "Vendor_Comparison",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit#gid=451629501"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Comparison_ID": "={{ $json.comparison_id }}",
+            "RFQ_ID": "={{ $json.rfq_id }}",
+            "Item_Name": "={{ $json.item_name }}",
+            "Vendors_Compared": "={{ $json.vendors_compared }}",
+            "Lowest_Price_Vendor": "={{ $json.lowest_price_vendor }}",
+            "Fastest_Delivery_Vendor": "={{ $json.fastest_delivery_vendor }}",
+            "Best_Overall_Vendor": "={{ $json.best_overall_vendor }}",
+            "Best_Overall_Score": "={{ $json.best_overall_score }}",
+            "Price_Score": "={{ $json.price_score }}",
+            "Delivery_Score": "={{ $json.delivery_score }}",
+            "Warranty_Score": "={{ $json.warranty_score }}",
+            "Payment_Terms_Score": "={{ $json.payment_terms_score }}",
+            "Risk_Level": "={{ $json.risk_level }}",
+            "AI_Recommendation": "={{ $json.ai_recommendation }}",
+            "Reason": "={{ $json.reason }}",
+            "Created_Date": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Comparison_ID",
+              "displayName": "Comparison_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RFQ_ID",
+              "displayName": "RFQ_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item_Name",
+              "displayName": "Item_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendors_Compared",
+              "displayName": "Vendors_Compared",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lowest_Price_Vendor",
+              "displayName": "Lowest_Price_Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Fastest_Delivery_Vendor",
+              "displayName": "Fastest_Delivery_Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Best_Overall_Vendor",
+              "displayName": "Best_Overall_Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Best_Overall_Score",
+              "displayName": "Best_Overall_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Price_Score",
+              "displayName": "Price_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Delivery_Score",
+              "displayName": "Delivery_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Warranty_Score",
+              "displayName": "Warranty_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Payment_Terms_Score",
+              "displayName": "Payment_Terms_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Risk_Level",
+              "displayName": "Risk_Level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AI_Recommendation",
+              "displayName": "AI_Recommendation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reason",
+              "displayName": "Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created_Date",
+              "displayName": "Created_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1920,
+        -160
+      ],
+      "id": "0b51acd9-0592-43eb-8b8c-c05d397198ce",
+      "name": "Save Vendor Comparison",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MoIECc4qtemsa9LP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const quotations = $('Filter Same Item Quotations').item.json.quotations || [];\nconst comparisonId = $('Vendor Scoring Engine').item.json.comparison_id || '';\n\nreturn quotations.map(q => {\n  return {\n    json: {\n      row_number: q.row_number,\n      Quote_ID: q.Quote_ID,\n      Comparison_Status: 'Compared',\n      Comparison_ID: comparisonId\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2736,
+        -160
+      ],
+      "id": "3cf6bcf7-8759-4f2a-87ac-772b9c664719",
+      "name": "Prepare Rows to Mark Compared"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8",
+          "mode": "list",
+          "cachedResultName": "AI Procurement Vendor Management Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2069062069,
+          "mode": "list",
+          "cachedResultName": "Quotations",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit#gid=2069062069"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Quote_ID": "={{ $json.Quote_ID }}",
+            "Comparison_Status": "={{ $json.Comparison_Status }}"
+          },
+          "matchingColumns": [
+            "Quote_ID"
+          ],
+          "schema": [
+            {
+              "id": "Quote_ID",
+              "displayName": "Quote_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "RFQ_ID",
+              "displayName": "RFQ_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor_Name",
+              "displayName": "Vendor_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor_Email",
+              "displayName": "Vendor_Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item_Name",
+              "displayName": "Item_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Brand_Model",
+              "displayName": "Brand_Model",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Unit_Price",
+              "displayName": "Unit_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total_Price",
+              "displayName": "Total_Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Delivery_Time",
+              "displayName": "Delivery_Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Payment_Terms",
+              "displayName": "Payment_Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Warranty",
+              "displayName": "Warranty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Validity",
+              "displayName": "Validity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Missing_Info",
+              "displayName": "Missing_Info",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Risk_Level",
+              "displayName": "Risk_Level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommended_Action",
+              "displayName": "Recommended_Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email_Subject",
+              "displayName": "Email_Subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created_Date",
+              "displayName": "Created_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Comparison_Status",
+              "displayName": "Comparison_Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2944,
+        -160
+      ],
+      "id": "79d1521f-8825-4237-9dc4-ab22531d0ff1",
+      "name": "Append or update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MoIECc4qtemsa9LP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8",
+          "mode": "list",
+          "cachedResultName": "AI Procurement Vendor Management Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 291983301,
+          "mode": "list",
+          "cachedResultName": "Approvals",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit#gid=291983301"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Approval_ID": "={{ 'APP-' + $now.toFormat('yyyyLLdd-HHmmss') }}",
+            "RFQ_ID": "={{ $('Vendor Scoring Engine').item.json.rfq_id }}",
+            "Recommended_Vendor": "={{ $('Vendor Scoring Engine').item.json.best_overall_vendor }}",
+            "Amount": "={{ $('Vendor Scoring Engine').item.json.scored_vendors.find(v => v.vendor_name === $('Vendor Scoring Engine').item.json.best_overall_vendor)?.total_price || '' }}",
+            "Approval_Date": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}",
+            "Approved_By": "Manager",
+            "Status": "Pending"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Approval_ID",
+              "displayName": "Approval_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RFQ_ID",
+              "displayName": "RFQ_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommended_Vendor",
+              "displayName": "Recommended_Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Amount",
+              "displayName": "Amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Approved_By",
+              "displayName": "Approved_By",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Approval_Date",
+              "displayName": "Approval_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2304,
+        -160
+      ],
+      "id": "504230b8-6c66-47ae-bf9b-7f109779b2cf",
+      "name": "Save Approval Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MoIECc4qtemsa9LP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8",
+          "mode": "list",
+          "cachedResultName": "AI Procurement Vendor Management Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 511110972,
+          "mode": "list",
+          "cachedResultName": "Vendors",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10dDtvi9cG2Sxaw4om_KgMVilbI13YHzE2fMDPF1k8T8/edit#gid=511110972"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Vendor_ID": "={{ 'VND-' + $now.toFormat('yyyyLLdd-HHmmss') }}",
+            "Vendor_Name": "={{ $json.Vendor_Name || $('Information Extractor').item.json.output?.vendor_name || $('Information Extractor').item.json.vendor_name || '' }}",
+            "Phone": "={{ '' }}",
+            "Category": "={{ $json.Item_Name || $('Information Extractor').item.json.output?.item_name || $('Information Extractor').item.json.item_name || '' }}",
+            "Location": "={{ 'Not specified' }}",
+            "Rating": "={{ ($json.Risk_Level || $('Information Extractor').item.json.output?.risk_level || $('Information Extractor').item.json.risk_level || '') === 'Low' ? '4' : (($json.Risk_Level || $('Information Extractor').item.json.output?.risk_level || $('Information Extractor').item.json.risk_level || '') === 'Medium' ? '3' : '2') }}",
+            "Status": "Active",
+            "Notes": "={{ 'Last quotation received for ' + ($json.Item_Name || $('Information Extractor').item.json.output?.item_name || $('Information Extractor').item.json.item_name || '') + ' | Total: ' + ($json.Total_Price || $('Information Extractor').item.json.output?.total_price || $('Information Extractor').item.json.total_price || '') + ' | Delivery: ' + ($json.Delivery_Time || $('Information Extractor').item.json.output?.delivery_time || $('Information Extractor').item.json.delivery_time || '') }}",
+            "Email": "={{ $json.Vendor_Email || $('Information Extractor').item.json.output?.vendor_email || $('Information Extractor').item.json.vendor_email || '' }}"
+          },
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": [
+            {
+              "id": "Vendor_ID",
+              "displayName": "Vendor_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Vendor_Name",
+              "displayName": "Vendor_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Location",
+              "displayName": "Location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Rating",
+              "displayName": "Rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        848,
+        -160
+      ],
+      "id": "53e7e6f3-d28f-4ab4-94d8-d4e3871d04ff",
+      "name": "Upsert Vendor Master",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "MoIECc4qtemsa9LP",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ 'Need More Vendor Quotations: ' + $json.current_item }}",
+        "message": "={{  `Dear Procurement Team,  Only ${$json.matching_count} quotation has been received for the following item:  Item Name: ${$json.current_item}  Current Vendor(s): ${$json.vendors_compared || 'No vendor found'}  As per procurement best practice, please collect at least 2 or 3 vendor quotations before final comparison and approval.  Once additional quotations are received, the AI Procurement Agent will automatically compare vendors based on: - Price - Delivery Time - Warranty - Payment Terms - Risk Level  Regards, AI Procurement Agent` }}",
+        "options": {
+          "sendTo": "afshaan214@gmail.com"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        144
+      ],
+      "id": "33c9586a-5796-4321-b545-b81d597b63e2",
+      "name": "Draft Need More Quotations",
+      "webhookId": "7be4d371-e1ee-4f43-8029-9aa2b8c2500d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ 'Approval Required: ' + ($('Information Extractor').item.json.output?.item_name || $('Information Extractor').item.json.item_name || 'Vendor Quotation') }}",
+        "message": "={{  `Dear Sir,  A new vendor quotation has been received and saved in the procurement database.  Quotation Summary:  Vendor Name: ${$('Information Extractor').item.json.output?.vendor_name || $('Information Extractor').item.json.vendor_name || ''} Vendor Email: ${$('Information Extractor').item.json.output?.vendor_email || $('Information Extractor').item.json.vendor_email || ''} Item Name: ${$('Information Extractor').item.json.output?.item_name || $('Information Extractor').item.json.item_name || ''} Brand/Model: ${$('Information Extractor').item.json.output?.brand_model || $('Information Extractor').item.json.brand_model || ''} Quantity: ${$('Information Extractor').item.json.output?.quantity || $('Information Extractor').item.json.quantity || ''} Unit Price: ${$('Information Extractor').item.json.output?.unit_price || $('Information Extractor').item.json.unit_price || ''} Total Price: ${$('Information Extractor').item.json.output?.total_price || $('Information Extractor').item.json.total_price || ''} Delivery Time: ${$('Information Extractor').item.json.output?.delivery_time || $('Information Extractor').item.json.delivery_time || ''} Payment Terms: ${$('Information Extractor').item.json.output?.payment_terms || $('Information Extractor').item.json.payment_terms || ''} Warranty: ${$('Information Extractor').item.json.output?.warranty || $('Information Extractor').item.json.warranty || ''} Validity: ${$('Information Extractor').item.json.output?.quotation_validity || $('Information Extractor').item.json.quotation_validity || ''} Risk Level: ${$('Information Extractor').item.json.output?.risk_level || $('Information Extractor').item.json.risk_level || ''} Recommended Action: ${$('Information Extractor').item.json.output?.recommended_action || $('Information Extractor').item.json.recommended_action || ''}  Remarks: ${$('Information Extractor').item.json.output?.remarks || $('Information Extractor').item.json.remarks || ''}  Please review and confirm whether we should proceed with this vendor.  Regards, AI Procurement Agent` }}",
+        "options": {
+          "sendTo": "afshaan214@gmail.com"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -752,
+        608
+      ],
+      "id": "eef88335-36a7-4dde-82d1-d0ee7a46c266",
+      "name": "Gmail Draft Approval",
+      "webhookId": "cab68a67-f81b-4347-a8fb-1f32b91e60a7",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "markAsRead",
+        "messageId": "={{ $('Code in JavaScript').item.json.message_id }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        160
+      ],
+      "id": "6d3b24c5-0c14-486a-991d-a0ad376c8e36",
+      "name": "Mark a message as read2",
+      "webhookId": "e050f8ef-2eb5-4b88-aa38-921aade5b8f1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "markAsRead",
+        "messageId": "={{ $('Code in JavaScript').item.json.message_id }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2528,
+        -160
+      ],
+      "id": "0a85270a-3328-41c3-9f3c-ec599ea4e630",
+      "name": "Mark a message as read3",
+      "webhookId": "e050f8ef-2eb5-4b88-aa38-921aade5b8f1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "nswokuEx4PtZUs7f",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a message": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Information Extractor": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Check Quotation Completeness",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Quotation Completeness": {
+      "main": [
+        [
+          {
+            "node": "Upsert Vendor Master",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft Missing Details Email to Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Missing Details Email to Vendor": {
+      "main": [
+        [
+          {
+            "node": "Mark a message as read1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Quotations": {
+      "main": [
+        [
+          {
+            "node": "Filter Same Item Quotations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Same Item Quotations": {
+      "main": [
+        [
+          {
+            "node": "Check Minimum Vendors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Minimum Vendors": {
+      "main": [
+        [
+          {
+            "node": "Vendor Scoring Engine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft Need More Quotations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor Scoring Engine": {
+      "main": [
+        [
+          {
+            "node": "Save Vendor Comparison",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Vendor Comparison": {
+      "main": [
+        [
+          {
+            "node": "Draft Vendor Comparison Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Vendor Comparison Approval": {
+      "main": [
+        [
+          {
+            "node": "Save Approval Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Rows to Mark Compared": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet": {
+      "main": [
+        []
+      ]
+    },
+    "Gmail Draft Approval": {
+      "main": [
+        [
+          {
+            "node": "Mark a message as read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Need More Quotations": {
+      "main": [
+        [
+          {
+            "node": "Mark a message as read2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Vendor Master": {
+      "main": [
+        [
+          {
+            "node": "Get All Quotations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Approval Log": {
+      "main": [
+        [
+          {
+            "node": "Mark a message as read3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark a message as read3": {
+      "main": [
+        [
+          {
+            "node": "Prepare Rows to Mark Compared",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "0dd48a8e-b351-4df5-8f68-b10d9248bb77",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0e6aa48c8b66bc4d2545a4b5a8dbd760abdf6fbb2387637798bc9b42bdcfb4a5"
+  },
+  "nodeGroups": [],
+  "id": "WMhSybXobPTkqLcU",
+  "tags": []
+}
